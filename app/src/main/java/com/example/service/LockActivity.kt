@@ -118,6 +118,38 @@ class LockActivity : ComponentActivity() {
     }
 }
 
+fun splitOptionEmoji(option: String): Pair<String, String> {
+    val emojiBuilder = StringBuilder()
+    val textBuilder = StringBuilder()
+    var i = 0
+    while (i < option.length) {
+        val codePoint = option.codePointAt(i)
+        val charCount = Character.charCount(codePoint)
+        val chars = option.substring(i, i + charCount)
+        
+        // Emojis are non-alphanumeric, non-whitespace, non-punctuation symbols above ASCII range
+        val isEmoji = !Character.isLetterOrDigit(codePoint) && 
+                      !Character.isWhitespace(codePoint) && 
+                      codePoint > 127 &&
+                      Character.getType(codePoint) != Character.START_PUNCTUATION.toInt() &&
+                      Character.getType(codePoint) != Character.END_PUNCTUATION.toInt()
+                      
+        if (isEmoji) {
+            emojiBuilder.append(chars)
+        } else {
+            textBuilder.append(chars)
+        }
+        i += charCount
+    }
+    val rawText = textBuilder.toString().trim()
+    val emoji = emojiBuilder.toString().trim()
+    
+    // Filter out common punctuation from rawText
+    val text = rawText.replace(Regex("^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$"), "").trim()
+    val finalEmoji = if (emoji.isEmpty()) "🌟" else emoji
+    return Pair(text, finalEmoji)
+}
+
 @Composable
 fun LockScreenContent(
     repository: AppRepository,
@@ -391,66 +423,168 @@ fun LockScreenContent(
                         }
                     }
 
-                    // Answer Options list
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        question.options.forEach { option ->
-                            val isSelected = selectedAnswer == option
-                            val optionBgColor = when {
-                                isAnswered && option == question.correctAnswer -> Color(0xFF065F46) // Green 800
-                                isAnswered && isSelected && option != question.correctAnswer -> Color(0xFF991B1B) // Red 800
-                                isSelected -> Color(0xFF1E3A8A) // Blue 900
-                                else -> Color(0xFF1E293B) // Slate 800
-                            }
-
-                            val optionBorderColor = when {
-                                isAnswered && option == question.correctAnswer -> Color(0xFF10B981)
-                                isAnswered && isSelected && option != question.correctAnswer -> Color(0xFFEF4444)
-                                isSelected -> Color(0xFF3B82F6)
-                                else -> Color(0xFF334155)
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(optionBgColor)
-                                    .border(1.dp, optionBorderColor, RoundedCornerShape(12.dp))
-                                    .clickable(enabled = !isAnswered) {
-                                        selectedAnswer = option
-                                    }
-                                    .padding(16.dp)
-                            ) {
+                    // Answer Options selection block
+                    if (userConfig?.ageGroup == "Toddlers") {
+                        // Playful, illustrated, intuitive 2x2 grid for non-literate Toddlers
+                        val chunkedOptions = question.options.chunked(2)
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            chunkedOptions.forEach { rowOptions ->
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(24.dp)
-                                            .clip(CircleShape)
-                                            .background(if (isSelected) Color(0xFF3B82F6) else Color(0xFF475569))
-                                            .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (isSelected) {
+                                    rowOptions.forEach { option ->
+                                        val (wordText, emojiIllustration) = splitOptionEmoji(option)
+                                        val isSelected = selectedAnswer == option
+                                        
+                                        val cardBgColor = when {
+                                            isAnswered && option == question.correctAnswer -> Color(0xFF065F46) // Green 800
+                                            isAnswered && isSelected && option != question.correctAnswer -> Color(0xFF991B1B) // Red 800
+                                            isSelected -> Color(0xFF1E3A8A) // Selected Blue 900
+                                            else -> Color(0xFF1E293B) // Unselected Slate 800
+                                        }
+
+                                        val cardBorderColor = when {
+                                            isAnswered && option == question.correctAnswer -> Color(0xFF10B981) // Green 500
+                                            isAnswered && isSelected && option != question.correctAnswer -> Color(0xFFEF4444) // Red 500
+                                            isSelected -> Color(0xFF60A5FA) // Blue 400
+                                            else -> Color(0xFF334155) // Slate 700
+                                        }
+
+                                        Card(
+                                            colors = CardDefaults.cardColors(containerColor = cardBgColor),
+                                            shape = RoundedCornerShape(20.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .aspectRatio(1.1f) // Nice slightly wide card
+                                                .border(
+                                                    if (isSelected || isAnswered) 3.dp else 1.dp,
+                                                    cardBorderColor,
+                                                    RoundedCornerShape(20.dp)
+                                                )
+                                                .clickable(enabled = !isAnswered) {
+                                                    selectedAnswer = option
+                                                    // FORCED PRONUNCIATION: speak the English word immediately
+                                                    SpeechManager.getInstance(context).speak(wordText, isEnglish = true)
+                                                }
+                                        ) {
                                             Box(
-                                                modifier = Modifier
-                                                    .size(10.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color.White)
-                                            )
+                                                modifier = Modifier.fillMaxSize()
+                                            ) {
+                                                // Speaker overlay icon in top-right
+                                                IconButton(
+                                                    onClick = {
+                                                        SpeechManager.getInstance(context).speak(wordText, isEnglish = true)
+                                                    },
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(4.dp)
+                                                        .size(36.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.VolumeUp,
+                                                        contentDescription = "Listen to pronunciation",
+                                                        tint = Color(0xFF60A5FA),
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+
+                                                // Giant visual emoji and simple word
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .padding(8.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.Center
+                                                ) {
+                                                    Text(
+                                                        text = emojiIllustration,
+                                                        fontSize = 48.sp,
+                                                        modifier = Modifier.padding(bottom = 4.dp)
+                                                    )
+                                                    Text(
+                                                        text = wordText,
+                                                        color = Color.White,
+                                                        fontSize = 16.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        textAlign = TextAlign.Center,
+                                                        lineHeight = 20.sp
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = option,
-                                        color = Color(0xFFF1F5F9),
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
+                                    if (rowOptions.size < 2) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        // Standard sleek list for Kids, Teens, and Adults
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            question.options.forEach { option ->
+                                val isSelected = selectedAnswer == option
+                                val optionBgColor = when {
+                                    isAnswered && option == question.correctAnswer -> Color(0xFF065F46) // Green 800
+                                    isAnswered && isSelected && option != question.correctAnswer -> Color(0xFF991B1B) // Red 800
+                                    isSelected -> Color(0xFF1E3A8A) // Blue 900
+                                    else -> Color(0xFF1E293B) // Slate 800
+                                }
+
+                                val optionBorderColor = when {
+                                    isAnswered && option == question.correctAnswer -> Color(0xFF10B981)
+                                    isAnswered && isSelected && option != question.correctAnswer -> Color(0xFFEF4444)
+                                    isSelected -> Color(0xFF3B82F6)
+                                    else -> Color(0xFF334155)
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(optionBgColor)
+                                        .border(1.dp, optionBorderColor, RoundedCornerShape(12.dp))
+                                        .clickable(enabled = !isAnswered) {
+                                            selectedAnswer = option
+                                        }
+                                        .padding(16.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clip(CircleShape)
+                                                .background(if (isSelected) Color(0xFF3B82F6) else Color(0xFF475569))
+                                                .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (isSelected) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(10.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color.White)
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Text(
+                                            text = option,
+                                            color = Color(0xFFF1F5F9),
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -460,6 +594,9 @@ fun LockScreenContent(
 
                     // Action buttons
                     if (!isAnswered) {
+                        val checkButtonColor = if (userConfig?.ageGroup == "Toddlers") Color(0xFF10B981) else Color(0xFF3B82F6)
+                        val checkButtonText = if (userConfig?.ageGroup == "Toddlers") "ПЕРЕВІРИТИ 🌟" else "ПЕРЕВІРИТИ ВІДПОВІДЬ"
+                        
                         Button(
                             onClick = {
                                 val answer = selectedAnswer
@@ -483,6 +620,15 @@ fun LockScreenContent(
                                     )
                                     repository.saveLessonHistory(history, isCorrectAfterExplanation = (correct && isRetrySession))
 
+                                    // Play sound/congratulations feedback for non-literate Toddlers
+                                    if (userConfig?.ageGroup == "Toddlers") {
+                                        if (correct) {
+                                            SpeechManager.getInstance(context).speak("Чудово! Правильно! Ти великий молодець! 🌟")
+                                        } else {
+                                            SpeechManager.getInstance(context).speak("Ой, спробуй ще раз! У тебе обов'язково вийде! 🧸")
+                                        }
+                                    }
+
                                     if (correct) {
                                         // Update state to false and unlock
                                         val updated = repository.getUserConfig().copy(isCurrentlyLocked = false)
@@ -495,15 +641,15 @@ fun LockScreenContent(
                                     }
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3B82F6)),
+                            colors = ButtonDefaults.buttonColors(containerColor = checkButtonColor),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(52.dp),
+                                .height(54.dp),
                             enabled = selectedAnswer != null
                         ) {
                             Text(
-                                text = "ПЕРЕВІРИТИ ВІДПОВІДЬ",
+                                text = checkButtonText,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White

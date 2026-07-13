@@ -99,6 +99,62 @@ fun SetupScreen(
                 modifier = Modifier.padding(horizontal = 8.dp)
             )
 
+            // Quick Test Auto-fill Button for Emulator Development
+            Button(
+                onClick = {
+                    userName = "Софія"
+                    passwordInput = "1234"
+                    passwordConfirm = "1234"
+                    sosPassword = "sos"
+                    sosLimitText = "5"
+                    adminPhone = "+380991112233"
+                    selectedAgeGroup = "Toddlers"
+                    selectedLevel = "Beginner"
+                    
+                    scope.launch {
+                        val config = UserConfig(
+                            userName = "Софія",
+                            passwordHash = "1234",
+                            sosPassword = "sos",
+                            sosLimit = 5,
+                            adminPhone = "+380991112233",
+                            ageGroup = "Toddlers",
+                            isRegistered = true,
+                            learningLevel = "Beginner",
+                            lockMode = 1
+                        )
+                        repository.saveUserConfig(config)
+                        
+                        repository.addChatMessage(
+                            sender = "ai",
+                            text = "Привіт, Софія! 🧸 Ласкаво просимо в English Lock! 🎨 Я твій помічник-репетитор. Давай гратися і слухати англійські слова! Натискай на динамік, щоб почути вимову! 🔈"
+                        )
+                        
+                        Toast.makeText(context, "Успішно автозаповнено та зареєстровано!", Toast.LENGTH_SHORT).show()
+                        onRegistrationSuccess()
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Security,
+                    contentDescription = "Quick Start",
+                    tint = Color(0xFF60A5FA),
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "⚡ ШВИДКИЙ ТЕСТОВИЙ СТАРТ",
+                    color = Color(0xFF60A5FA),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
             // 1. Account & Admin Password Config Card
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A).copy(alpha = 0.6f)),
@@ -133,6 +189,78 @@ fun SetupScreen(
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    // Quick Ukrainian names suggestions for easy non-keyboard setup
+                    Text(
+                        text = "💡 Швидкий вибір імені (якщо не зручно друкувати):",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF94A3B8)
+                    )
+                    
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val row1 = listOf("Артем ⚡", "Софія 🌸", "Максим 🚀", "Марія ✨")
+                        val row2 = listOf("Данило 🧸", "Анна 🎀", "Іван 🧭", "Вікторія 🌟")
+                        
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            row1.forEach { nameWithEmoji ->
+                                val cleanName = nameWithEmoji.split(" ").first()
+                                Button(
+                                    onClick = { userName = cleanName },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (userName == cleanName) Color(0xFF3B82F6) else Color(0xFF1E293B)
+                                    ),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                                ) {
+                                    Text(nameWithEmoji, fontSize = 11.sp, color = Color.White)
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            row2.forEach { nameWithEmoji ->
+                                val cleanName = nameWithEmoji.split(" ").first()
+                                Button(
+                                    onClick = { userName = cleanName },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (userName == cleanName) Color(0xFF3B82F6) else Color(0xFF1E293B)
+                                    ),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+                                ) {
+                                    Text(nameWithEmoji, fontSize = 11.sp, color = Color.White)
+                                }
+                            }
+                        }
+                    }
+
+                    // Easy emulator typing guide
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B).copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = "⌨️ Як писати українською в емуляторі:\n" +
+                                        "1. Натисніть на поле та клацайте літери мишкою на екранній клавіатурі (Gboard).\n" +
+                                        "2. Якщо пишете з клавіатури ПК: перейдіть у Налаштування Андроїд -> Система -> Мови та введення -> Фізична клавіатура -> оберіть вашу клавіатуру та додайте 'Українську' розкладку.",
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                color = Color(0xFF94A3B8)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
 
                     // Master password field
                     OutlinedTextField(

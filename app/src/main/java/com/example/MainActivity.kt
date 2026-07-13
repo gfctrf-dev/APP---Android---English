@@ -43,11 +43,19 @@ class MainActivity : ComponentActivity() {
         repository = AppRepository.getInstance(this)
         tutorManager = GeminiTutorManager(this)
 
+        // Pre-initialize Text-to-Speech early so it is ready for welcome messages and lessons
+        com.example.util.SpeechManager.getInstance(this)
+
         enableEdgeToEdge()
 
         setContent {
             MyApplicationTheme {
                 val userConfigState by repository.userConfigFlow.collectAsStateWithLifecycle(initialValue = null)
+
+                // Ensure default config is seeded if database is empty
+                LaunchedEffect(Unit) {
+                    repository.getUserConfig()
+                }
 
                 var currentScreen by remember { mutableStateOf(Screen.Dashboard) }
 

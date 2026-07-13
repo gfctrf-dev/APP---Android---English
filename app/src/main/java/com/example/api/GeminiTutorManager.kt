@@ -6,6 +6,10 @@ import com.example.BuildConfig
 import com.example.data.AppRepository
 import com.example.data.ChatMessage
 import com.example.data.UserFact
+import com.google.firebase.Firebase
+import com.google.firebase.vertexai.vertexAI
+import com.google.firebase.vertexai.type.content
+import com.google.firebase.vertexai.type.generationConfig
 import com.squareup.moshi.JsonClass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -22,72 +26,88 @@ class GeminiTutorManager(private val context: Context) {
     private val repository = AppRepository.getInstance(context)
 
     suspend fun getAiResponse(userMessage: String): String = withContext(Dispatchers.IO) {
-        val apiKey = BuildConfig.GEMINI_API_KEY
-        if (apiKey.isEmpty() || apiKey == "MY_GEMINI_API_KEY") {
-            return@withContext getOfflineResponse(userMessage)
+        val userConfig = repository.getUserConfig()
+        val level = userConfig.learningLevel
+        val ageGroup = userConfig.ageGroup
+
+        val facts = repository.getAllFacts()
+        val factsSummary = if (facts.isEmpty()) {
+            "Поки що немає відомих фактів про користувача."
+        } else {
+            facts.joinToString("\n") { "- ${it.description} (ключ: ${it.factKey}, значення: ${it.factValue})" }
         }
 
-        try {
-            val userConfig = repository.getUserConfig()
-            val level = userConfig.learningLevel
-            val ageGroup = userConfig.ageGroup
+        val ageGroupInstruction = when(ageGroup) {
+            "Toddlers" -> "Користувач є МАЛЮКОМ (3-6 років). Спілкуйся надзвичайно простою, веселою, ігровою та доброзичливою мовою. Став дуже прості запитання про тварин, їжу, кольори. Використовуй велику кількість дитячих емодзі (наприклад, 🧸, 🐱, 🍎, 🚗, 🎈, 🐶, 🦄) та супроводжуй англійські слова їхніми емодзі, щоб дитина розуміла значення візуально."
+            "Kids" -> "Користувач є ДИТИНОЮ (6-10 років). Спілкуйся дуже простою, веселою та ігровою мовою. Хвали за успіхи, став прості запитання і використовуй багато дитячих емодзі (наприклад, 🐶, 🍕, 🎈, 🧸). Використовуй базові англійські слова (тварини, кольори, іграшки, фрукти)."
+            "Teens" -> "Користувач є ПІДЛІТКОМ (11-16 років). Спілкуйся дружньо, сучасно та невимушено. Торкайся тем комп'ютерних ігор, серіалів, спорту, соцмереж, сучасної музики. Роби навчання інтерактивним."
+            else -> "Користувач є ДОРОСЛИМ (17+ років). Веди зрілі, цікаві та корисні бесіди про повсякденне життя, роботу, подорожі, новини. Використовуй корисні ідіоми, граматичні тонкощі та розмовну лексику."
+        }
 
-            val facts = repository.getAllFacts()
-            val factsSummary = if (facts.isEmpty()) {
-                "Поки що немає відомих фактів про користувача."
-            } else {
-                facts.joinToString("\n") { "- ${it.description} (ключ: ${it.factKey}, значення: ${it.factValue})" }
-            }
-
-            val ageGroupInstruction = when(ageGroup) {
-                "Toddlers" -> "Користувач є МАЛЮКОМ (3-6 років). Спілкуйся надзвичайно простою, веселою, ігровою та доброзичливою мовою. Став дуже прості запитання про тварин, їжу, кольори. Використовуй велику кількість дитячих емодзі (наприклад, 🧸, 🐱, 🍎, 🚗, 🎈, 🐶, 🦄) та супроводжуй англійські слова їхніми емодзі, щоб дитина розуміла значення візуально."
-                "Kids" -> "Користувач є ДИТИНОЮ (6-10 років). Спілкуйся дуже простою, веселою та ігровою мовою. Хвали за успіхи, став прості запитання і використовуй багато дитячих емодзі (наприклад, 🐶, 🍕, 🎈, 🧸). Використовуй базові англійські слова (тварини, кольори, іграшки, фрукти)."
-                "Teens" -> "Користувач є ПІДЛІТКОМ (11-16 років). Спілкуйся дружньо, сучасно та невимушено. Торкайся тем комп'ютерних ігор, серіалів, спорту, соцмереж, сучасної музики. Роби навчання інтерактивним."
-                else -> "Користувач є ДОРОСЛИМ (17+ років). Веди зрілі, цікаві та корисні бесіди про повсякденне життя, роботу, подорожі, новини. Використовуй корисні ідіоми, граматичні тонкощі та розмовну лексику."
-            }
-
-            val systemInstructionText = """
-                Ти — професійний, дружній та веселий репетитор англійської мови на ім'я "English Lock". 
-                Твоє завдання — вести невимушений діалог українською та англійською мовами, навчаючи користувача новим фразам, словам та граматиці.
-                Намагайся зацікавити користувача спілкуванням. Став запитання на теми, які йому цікаві.
-                
-                Поточний рівень англійської користувача: $level.
-                Вікова категорія користувача: $ageGroupInstruction
-                
-                ВАЖЛИВО (ЗБІР ФАКТІВ ПРО КОРИСТУВАЧА):
-                Уважно аналізуй повідомлення користувача і витягуй особисті факти: його ім'я, ім'я дівчини/хлопця/друга, улюблену музику, хобі, роботу, улюблену їжу тощо.
-                Якщо ти дізнався новий факт про користувача, ОБОВ'ЯЗКОВО додай в самому кінці своєї відповіді (з нового рядка) спеціальний маркер у форматі:
-                [FACT: key=КЛЮЧ, value=ЗНАЧЕННЯ, desc=ОПИС ФАКТУ УКРАЇНСЬКОЮ]
-                
-                Наприклад:
-                - Якщо користувач написав: "Мою дівчину звати Інна", додай в кінці: [FACT: key=girlfriend_name, value=Inna, desc=Дівчину звуть Інна]
-                - Якщо написав: "Я люблю рок", додай: [FACT: key=music_genre, value=rock, desc=Полюбляє рок-музику]
-                
-                ВЖЕ ВІДОМІ ФАКТИ ПРО КОРИСТУВАЧА (використовуй їх для персоналізації розмови та уроків):
-                $factsSummary
-                
-                Роби свої відповіді середньої довжини, зрозумілими, підбадьорюй користувача. Завжди спонукай його відповісти англійською.
-            """.trimIndent()
-
-            val prompt = "User says: $userMessage"
+        val systemInstructionText = """
+            Ти — професійний, дружній та веселий репетитор англійської мови на ім'я "English Lock". 
+            Твоє завдання — вести невимушений діалог українською та англійською мовами, навчаючи користувача новим фразам, словам та граматиці.
+            Намагайся зацікавити користувача спілкуванням. Став запитання на теми, які йому цікаві.
             
-            val request = GenerateContentRequest(
-                contents = listOf(
-                    Content(parts = listOf(Part(text = prompt)))
-                ),
-                systemInstruction = Content(parts = listOf(Part(text = systemInstructionText))),
-                generationConfig = GenerationConfig(temperature = 0.7f)
+            Поточний рівень англійської користувача: $level.
+            Вікова категорія користувача: $ageGroupInstruction
+            
+            ВАЖЛИВО (ЗБІР ФАКТІВ ПРО КОРИСТУВАЧА):
+            Уважно аналізуй повідомлення користувача і витягуй особисті факти: його ім'я, ім'я дівчини/хлопця/друга, улюблену музику, хобі, роботу, улюблену їжу тощо.
+            Якщо ти дізнався новий факт про користувача, ОБОВ'ЯЗКОВО додай в самому кінці своєї відповіді (з нового рядка) спеціальний маркер у форматі:
+            [FACT: key=КЛЮЧ, value=ЗНАЧЕННЯ, desc=ОПИС ФАКТУ УКРАЇНСЬКОЮ]
+            
+            Наприклад:
+            - Якщо користувач написав: "Мою дівчину звати Інна", додай в кінці: [FACT: key=girlfriend_name, value=Inna, desc=Дівчину звуть Інна]
+            - Якщо написав: "Я люблю рок", додай: [FACT: key=music_genre, value=rock, desc=Полюбляє рок-музику]
+            
+            ВЖЕ ВІДОМІ ФАКТИ ПРО КОРИСТУВАЧА (використовуй їх для персоналізації розмови та уроків):
+            $factsSummary
+            
+            Роби свої відповіді середньої довжини, зрозумілими, підбадьорюй користувача. Завжди спонукай його відповісти англійською.
+        """.trimIndent()
+
+        val prompt = "User says: $userMessage"
+
+        // 1. First, attempt Vertex AI for Firebase (Production API)
+        try {
+            val model = Firebase.vertexAI.generativeModel(
+                modelName = "gemini-1.5-flash",
+                systemInstruction = content { text(systemInstructionText) },
+                generationConfig = generationConfig {
+                    temperature = 0.7f
+                }
             )
-
-            val response = RetrofitClient.service.generateContent(apiKey, request)
-            val rawText = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text 
-                ?: "Вибач, я не зміг згенерувати відповідь. Давай спробуємо ще раз!"
-
-            processFacts(rawText)
+            val response = model.generateContent(prompt)
+            val rawText = response.text
+            if (!rawText.isNullOrEmpty()) {
+                return@withContext processFacts(rawText)
+            }
         } catch (e: Exception) {
-            Log.e("GeminiTutorManager", "Error calling Gemini API: ${e.message}", e)
-            getOfflineResponse(userMessage)
+            Log.w("GeminiTutorManager", "Vertex AI for Firebase failed: ${e.message}. Trying direct REST API fallback...")
         }
+
+        // 2. Second, attempt Direct REST API fallback using Key
+        val apiKey = BuildConfig.GEMINI_API_KEY
+        if (apiKey.isNotEmpty() && apiKey != "MY_GEMINI_API_KEY") {
+            try {
+                val request = GenerateContentRequest(
+                    contents = listOf(Content(parts = listOf(Part(text = prompt)))),
+                    systemInstruction = Content(parts = listOf(Part(text = systemInstructionText))),
+                    generationConfig = GenerationConfig(temperature = 0.7f)
+                )
+                val response = RetrofitClient.service.generateContent(apiKey, request)
+                val rawText = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
+                if (!rawText.isNullOrEmpty()) {
+                    return@withContext processFacts(rawText)
+                }
+            } catch (e: Exception) {
+                Log.e("GeminiTutorManager", "Direct REST API fallback failed: ${e.message}", e)
+            }
+        }
+
+        // 3. Third, fallback to local offline tutor response
+        getOfflineResponse(userMessage)
     }
 
     private suspend fun processFacts(rawText: String): String {
@@ -111,61 +131,80 @@ class GeminiTutorManager(private val context: Context) {
     }
 
     suspend fun generateLockQuestion(level: String, ageGroup: String): LockQuestion = withContext(Dispatchers.IO) {
-        val apiKey = BuildConfig.GEMINI_API_KEY
         val facts = repository.getAllFacts()
-
-        if (apiKey.isEmpty() || apiKey == "MY_GEMINI_API_KEY") {
-            return@withContext getOfflineQuestion(facts, level, ageGroup)
+        val factsSummary = if (facts.isEmpty()) {
+            "Користувач ще не розкрив своїх інтересів."
+        } else {
+            facts.joinToString(", ") { "${it.description} (${it.factValue})" }
         }
 
-        try {
-            val factsSummary = if (facts.isEmpty()) {
-                "Користувач ще не розкрив своїх інтересів."
-            } else {
-                facts.joinToString(", ") { "${it.description} (${it.factValue})" }
-            }
+        val ageGroupPrompt = when(ageGroup) {
+            "Toddlers" -> "Програма для малюків (3-6 років). Запитання має бути максимально простим і візуальним, з ігровими картинками-емодзі, присвячене базовим поняттям (тварини, кольори, іграшки, фрукти, цифри). Кожне слово (особливо у варіантах відповідей) обов'язково має містити відповідний емодзі як картинку (наприклад, 'Cat 🐱', 'Apple 🍎', 'Car 🚗', 'Red ❤️'), щоб дитині було легше вгадати візуально. Тон винятково лагідний та ігровий."
+            "Kids" -> "Дитяча програма (діти 6-10 років). Запитання має бути дуже легким, з ігровими картинками-емодзі, присвячене базовим поняттям (тварини, кольори, родина, іграшки). Тон дружній та веселий."
+            "Teens" -> "Підліткова програма (11-16 років). Тематика має включати соцмережі, комп'ютерні ігри, шкільне життя, хобі, сучасний сленг та спорт."
+            else -> "Доросла програма (17+ років). Тематика має охоплювати повсякденну чи бізнес англійську, цікаві ідіоми, граматику середнього/високого рівня."
+        }
 
-            val ageGroupPrompt = when(ageGroup) {
-                "Toddlers" -> "Програма для малюків (3-6 років). Запитання має бути максимально простим і візуальним, з ігровими картинками-емодзі, присвячене базовим поняттям (тварини, кольори, іграшки, фрукти, цифри). Кожне слово (особливо у варіантах відповідей) обов'язково має містити відповідний емодзі як картинку (наприклад, 'Cat 🐱', 'Apple 🍎', 'Car 🚗', 'Red ❤️'), щоб дитині було легше вгадати візуально. Тон винятково лагідний та ігровий."
-                "Kids" -> "Дитяча програма (діти 6-10 років). Запитання має бути дуже легким, з ігровими картинками-емодзі, присвячене базовим поняттям (тварини, кольори, родина, іграшки). Тон дружній та веселий."
-                "Teens" -> "Підліткова програма (11-16 років). Тематика має включати соцмережі, комп'ютерні ігри, шкільне життя, хобі, сучасний сленг та спорт."
-                else -> "Доросла програма (17+ років). Тематика має охоплювати повсякденну чи бізнес англійську, цікаві ідіоми, граматику середнього/високого рівня."
-            }
-
-            val prompt = """
-                Згенеруй ОДНЕ цікаве запитання для вивчення англійської мови. 
-                Рівень складності: $level.
-                Цільова аудиторія: $ageGroupPrompt.
-                
-                Спробуй персоналізувати це запитання під інтереси користувача: $factsSummary.
-                Наприклад, якщо він любить рок, запитання має бути пов'язане з рок-музикою. Якщо його дівчину звати Інна, запитання може містити це ім'я.
-                Якщо цікавих фактів немає, згенеруй загальне, але цікаве та корисне запитання відповідного вікового спрямування.
-                
-                Формат відповіді має бути СУВОРО у вигляді JSON-об'єкта з наступними полями:
-                {
-                  "question": "Текст запитання або завдання українською (наприклад: 'Як перекладається слово Cat? 🐱' або 'Доповніть речення...')",
-                  "options": ["Варіант 1", "Варіант 2", "Варіант 3", "Варіант 4"],
-                  "correctAnswer": "Правильний варіант (точно збігається з одним із варіантів)",
-                  "explanation": "Коротке пояснення українською мовою, чому цей варіант правильний"
-                }
-                
-                Зверни увагу: варіанти відповідей мають бути англійською мовою. Надавай лише чистий JSON, без markdown-розмітки ```json.
-            """.trimIndent()
-
-            val request = GenerateContentRequest(
-                contents = listOf(Content(parts = listOf(Part(text = prompt)))),
-                generationConfig = GenerationConfig(temperature = 0.8f)
-            )
-
-            val response = RetrofitClient.service.generateContent(apiKey, request)
-            val jsonText = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text ?: ""
+        val prompt = """
+            Згенеруй ОДНЕ цікаве запитання для вивчення англійської мови. 
+            Рівень складності: $level.
+            Цільова аудиторія: $ageGroupPrompt.
             
+            Спробуй персоналізувати це запитання під інтереси користувача: $factsSummary.
+            Наприклад, якщо він любить рок, запитання має бути пов'язане з рок-музикою. Якщо його дівчину звати Інна, запитання може містити це ім'я.
+            Якщо цікавих фактів немає, згенеруй загальне, але цікаве та корисне запитання відповідного вікового спрямування.
+            
+            Формат відповіді має бути СУВОРО у вигляді JSON-об'єкта з наступними полями:
+            {
+              "question": "Текст запитання або завдання українською (наприклад: 'Як перекладається слово Cat? 🐱' або 'Доповніть речення...')",
+              "options": ["Варіант 1", "Варіант 2", "Варіант 3", "Варіант 4"],
+              "correctAnswer": "Правильний варіант (точно збігається з одним із варіантів)",
+              "explanation": "Коротке пояснення українською мовою, чому цей варіант правильний"
+            }
+            
+            Зверни увагу: варіанти відповідей мають бути англійською мовою. Надавай лише чистий JSON, без markdown-розмітки ```json.
+        """.trimIndent()
+
+        // 1. First, attempt Vertex AI for Firebase (Production API)
+        try {
+            val model = Firebase.vertexAI.generativeModel(
+                modelName = "gemini-1.5-flash",
+                generationConfig = generationConfig {
+                    temperature = 0.8f
+                    responseMimeType = "application/json"
+                }
+            )
+            val response = model.generateContent(prompt)
+            val jsonText = response.text ?: ""
             val cleanedJson = jsonText.replace("```json", "").replace("```", "").trim()
-            parseJsonToLockQuestion(cleanedJson, ageGroup, level)
+            if (cleanedJson.isNotEmpty()) {
+                return@withContext parseJsonToLockQuestion(cleanedJson, ageGroup, level)
+            }
         } catch (e: Exception) {
-            Log.e("GeminiTutorManager", "Error generating question, falling back to offline", e)
-            getOfflineQuestion(facts, level, ageGroup)
+            Log.w("GeminiTutorManager", "Vertex AI for Firebase failed to generate question: ${e.message}. Trying direct REST API fallback...")
         }
+
+        // 2. Second, attempt Direct REST API fallback using Key
+        val apiKey = BuildConfig.GEMINI_API_KEY
+        if (apiKey.isNotEmpty() && apiKey != "MY_GEMINI_API_KEY") {
+            try {
+                val request = GenerateContentRequest(
+                    contents = listOf(Content(parts = listOf(Part(text = prompt)))),
+                    generationConfig = GenerationConfig(temperature = 0.8f)
+                )
+                val response = RetrofitClient.service.generateContent(apiKey, request)
+                val jsonText = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text ?: ""
+                val cleanedJson = jsonText.replace("```json", "").replace("```", "").trim()
+                if (cleanedJson.isNotEmpty()) {
+                    return@withContext parseJsonToLockQuestion(cleanedJson, ageGroup, level)
+                }
+            } catch (e: Exception) {
+                Log.e("GeminiTutorManager", "Direct REST API fallback failed to generate question: ${e.message}", e)
+            }
+        }
+
+        // 3. Third, fallback to local offline question
+        getOfflineQuestion(facts, level, ageGroup)
     }
 
     private fun parseJsonToLockQuestion(json: String, ageGroup: String, level: String): LockQuestion {
