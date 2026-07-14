@@ -25,8 +25,53 @@ jobs:
           java-version: '21'
           cache: 'gradle'
 
-      - name: Create .env from template
-        run: cp .env.example .env
+      - name: Diagnostic Check of Git Files
+        run: |
+          echo "=== Checking Required Files ==="
+          MISSING_FILES=0
+          
+          if [ ! -f gradlew ]; then
+            echo "::error::File 'gradlew' is missing from the repository!"
+            MISSING_FILES=1
+          fi
+          
+          if [ ! -f gradlew.bat ]; then
+            echo "::warning::File 'gradlew.bat' is missing from the repository."
+          fi
+          
+          if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
+            echo "::error::File 'gradle/wrapper/gradle-wrapper.jar' is missing from the repository!"
+            MISSING_FILES=1
+          fi
+          
+          if [ ! -f gradle/wrapper/gradle-wrapper.properties ]; then
+            echo "::error::File 'gradle/wrapper/gradle-wrapper.properties' is missing from the repository!"
+            MISSING_FILES=1
+          fi
+          
+          if [ $MISSING_FILES -ne 0 ]; then
+            echo ""
+            echo "=========================================================="
+            echo "❌ ERROR: Gradle wrapper files are missing from Git!"
+            echo "This happens if those files were previously ignored by Git."
+            echo "To fix this, please run these commands in your local terminal:"
+            echo "  git add -f gradlew gradlew.bat gradle/wrapper/gradle-wrapper.jar gradle/wrapper/gradle-wrapper.properties"
+            echo "  git commit -m 'Force add Gradle wrapper files'"
+            echo "  git push"
+            echo "=========================================================="
+            exit 1
+          else
+            echo "✅ All Gradle wrapper files are present!"
+          fi
+
+      - name: Create .env from template if missing
+        run: |
+          if [ ! -f .env ]; then
+            echo "Creating .env from .env.example template..."
+            cp .env.example .env
+          else
+            echo ".env file already exists."
+          fi
 
       - name: Make Gradlew Executable and Fix Line Endings
         run: |
@@ -40,11 +85,11 @@ jobs:
             base64 -d debug.keystore.base64 > debug.keystore
           else
             echo "debug.keystore.base64 not found, let's create a placeholder debug.keystore to avoid build failures..."
-            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" -noprompt
           fi
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug --no-daemon --no-configuration-cache
+        run: ./gradlew assembleDebug --no-daemon --no-configuration-cache --stacktrace
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
@@ -52,4 +97,3 @@ jobs:
           name: app-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 7
-
