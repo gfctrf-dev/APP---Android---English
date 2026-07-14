@@ -7,7 +7,6 @@ on:
     branches: [ "**" ]
 
 env:
-  ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: true
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
@@ -25,43 +24,14 @@ jobs:
           java-version: '21'
           cache: 'gradle'
 
-      - name: Diagnostic Check of Git Files
+      - name: Recreate Gradle Wrapper if missing
         run: |
-          echo "=== Checking Required Files ==="
-          MISSING_FILES=0
-          
-          if [ ! -f gradlew ]; then
-            echo "::error::File 'gradlew' is missing from the repository!"
-            MISSING_FILES=1
-          fi
-          
-          if [ ! -f gradlew.bat ]; then
-            echo "::warning::File 'gradlew.bat' is missing from the repository."
-          fi
-          
-          if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
-            echo "::error::File 'gradle/wrapper/gradle-wrapper.jar' is missing from the repository!"
-            MISSING_FILES=1
-          fi
-          
-          if [ ! -f gradle/wrapper/gradle-wrapper.properties ]; then
-            echo "::error::File 'gradle/wrapper/gradle-wrapper.properties' is missing from the repository!"
-            MISSING_FILES=1
-          fi
-          
-          if [ $MISSING_FILES -ne 0 ]; then
-            echo ""
-            echo "=========================================================="
-            echo "❌ ERROR: Gradle wrapper files are missing from Git!"
-            echo "This happens if those files were previously ignored by Git."
-            echo "To fix this, please run these commands in your local terminal:"
-            echo "  git add -f gradlew gradlew.bat gradle/wrapper/gradle-wrapper.jar gradle/wrapper/gradle-wrapper.properties"
-            echo "  git commit -m 'Force add Gradle wrapper files'"
-            echo "  git push"
-            echo "=========================================================="
-            exit 1
+          echo "=== Checking Gradle Wrapper ==="
+          if [ ! -f gradlew ] || [ ! -f gradle/wrapper/gradle-wrapper.jar ] || [ ! -f gradle/wrapper/gradle-wrapper.properties ]; then
+            echo "Gradle wrapper files are missing from the repository. Recreating them automatically..."
+            gradle wrapper --gradle-version 9.3.1
           else
-            echo "✅ All Gradle wrapper files are present!"
+            echo "✅ Gradle wrapper is already present."
           fi
 
       - name: Create .env from template if missing
