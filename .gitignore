@@ -16,3 +16,10 @@
 local.properties
 .env
 debug.keystore
+
+# Ensure Gradle wrapper and script files are never ignored by Git
+!gradlew
+!gradlew.bat
+!gradle/wrapper/gradle-wrapper.jar
+!gradle/wrapper/gradle-wrapper.properties
+
